@@ -10,12 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-FIG, RES = ROOT / "figures", ROOT / "results"
-FIG.mkdir(exist_ok=True)
+RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
-import matplotlib.pyplot as plt
-import numpy as np
 
 from bank_model import base_balance_sheet, dv01, md_table
 
@@ -36,18 +33,3 @@ print(tab_a, "\n\n", tab_l, "\n\n", summary)
 (RES / "03_duration_dv01.md").write_text(
     "### Balance sheet at 31/12/2021 ($ millions) and duration assumptions\n\n" + tab_a + "\n\n" + tab_l +
     "\n\n```\n" + summary + "\n```\n", encoding="utf-8")
-
-# Figure: contribution of each line to DV01
-h = 0.0001
-names = [x["name"] for x in bs.assets] + [y["name"] for y in bs.liabilities]
-vals = [-x["amount"] * x["D"] * h for x in bs.assets] + [y["amount"] * y["D"] * h for y in bs.liabilities]
-order = np.argsort(vals)
-fig, ax = plt.subplots(figsize=(9, 5.2))
-ax.barh([names[i] for i in order], [vals[i] for i in order],
-        color=["#c0392b" if vals[i] < 0 else "#2e8b57" for i in order])
-ax.axvline(0, color="black", linewidth=0.8)
-ax.set_xlabel("change in EVE for +1 bp ($M)")
-ax.set_title(f"Bank DV01: {dv01(bs):,.0f} $M per bp (duration gap {dA - dL:.1f} years)", fontsize=10)
-fig.tight_layout()
-fig.savefig(FIG / "fig2_dv01_by_line.png", dpi=150, bbox_inches="tight")
-plt.close(fig)

@@ -13,11 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-FIG, RES = ROOT / "figures", ROOT / "results"
-FIG.mkdir(exist_ok=True)
+RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 from bank_model import (SCENARIO_BASE, SCENARIO_HIKE, RateParams, cir_mean, cir_variance,
@@ -60,22 +58,3 @@ line = (f"Std error of the 12-month mean estimate (10,000 paths, 40 seeds): plai
 print("\n" + line)
 out.append("### Antithetic variates\n\n" + line)
 (RES / "02_rates.md").write_text("\n\n".join(out) + "\n", encoding="utf-8")
-
-# 3. Figure: simulated rate paths, mean and 5-95% band
-fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
-months = np.arange(25)
-for ax, (title, p) in zip(axes, SCEN):
-    r = simulate_cir(p, substeps=4) * 100
-    ax.plot(months, r[:60].T, color="#9bb7d4", linewidth=0.6, alpha=0.7)
-    ax.fill_between(months, np.percentile(r, 5, axis=0), np.percentile(r, 95, axis=0),
-                    color="#2f6fb0", alpha=0.18, label="5th-95th percentile")
-    ax.plot(months, r.mean(axis=0), color="#c0392b", linewidth=2, label="simulated mean")
-    ax.plot(months, cir_mean(p, months / 12) * 100, "k--", linewidth=1, label="exact mean")
-    ax.set_title(title, fontsize=10)
-    ax.set_xlabel("months")
-    ax.legend(loc="lower right", fontsize=8)
-axes[0].set_ylabel("Fed funds rate (%)")
-fig.suptitle("CIR-simulated Fed funds rate: 60 of 100,000 paths", fontsize=11)
-fig.tight_layout()
-fig.savefig(FIG / "fig1_cir_rate_paths.png", dpi=150, bbox_inches="tight")
-plt.close(fig)

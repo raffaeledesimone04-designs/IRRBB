@@ -10,8 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-FIG, RES = ROOT / "figures", ROOT / "results"
-FIG.mkdir(exist_ok=True)
+RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 from data_loader import load, reconcile
