@@ -6,6 +6,8 @@ Raffaele De Simone · Sapienza University of Rome · course *International Banki
 
 First Republic Bank failed in May 2023, not because of bad loans but because its balance sheet could not withstand rising interest rates. This project rebuilds that risk with a Monte Carlo stress test: starting from the bank's balance sheet at 31 December 2021, I simulate **100,000 paths of the Fed funds rate** and measure the impact on earnings (NII), economic value (EVE), capital (CET1) and liquidity (LCR), then test five hedging strategies on the same paths.
 
+The idea of a Monte Carlo simulation is simple: instead of guessing one future for interest rates, generate 100,000 different possible futures and see what happens to the bank in each one. That is what reveals the risk a single forecast would hide.
+
 Data: First Republic's public filings (10-K, FFIEC Call Reports).
 
 ## Charts
@@ -63,7 +65,7 @@ Dollar amounts come from the filings; everything about *how* the balance sheet r
 
 ## Code
 
-One script, `analysis.py`, organised in numbered sections and commented throughout:
+One script, `code/analysis.py`, organised in numbered sections and commented throughout:
 
 1. **Data** — reads the Excel files in `data/` and checks they reconcile
 2. **Rates** — simulates the Fed funds rate (CIR model) and validates it
@@ -73,17 +75,18 @@ One script, `analysis.py`, organised in numbered sections and commented througho
 6. **Run** — produces the tables in `results/` and the charts in `figures/`
 
 ```
-pip install -r requirements.txt
-python analysis.py
+pip install numpy matplotlib openpyxl
+python code/analysis.py
 ```
 
 ```
-├── analysis.py       the whole model, one file
-├── data/             public filings data (Excel)
-├── results/          tables produced by analysis.py
-├── figures/          charts produced by analysis.py
-├── requirements.txt
-└── LICENSE
+├── README.md
+├── LICENSE
+├── code/
+│   └── analysis.py   the whole model, one file
+├── data/              public filings data (Excel)
+├── results/           tables produced by analysis.py
+└── figures/           charts produced by analysis.py
 ```
 
 ## Contact

@@ -63,7 +63,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import openpyxl
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent   # repository root (this file lives in code/)
 DATA_DIR = Path(os.environ.get("FRB_DATA_DIR", ROOT / "data"))
 RESULTS_DIR = ROOT / "results"
 FIGURES_DIR = ROOT / "figures"
