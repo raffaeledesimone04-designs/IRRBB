@@ -55,5 +55,3 @@
 - Sum of asset items 181,087 vs total assets 181,087
 - Sum of the 5 deposit lines 156,321 vs total deposits 156,321
 - Liabilities 165,189 + equity 15,898 = 181,087 vs total assets 181,087
-
-Model balance sheet: assets 181,087, liabilities 165,189, equity 15,898; uninsured deposits 74.7% of total; CET1 12,045, Tier 1 15,678, RWA 124,820.
