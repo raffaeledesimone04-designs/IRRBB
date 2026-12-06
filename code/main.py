@@ -39,12 +39,10 @@ def md_table(headers, rows) -> str:
     return "\n".join(out)
 
 
-# =============================================================================
-# 1. DATA - read First Republic's 31/12/2021 figures from data/*.xlsx
-# =============================================================================
-# Values are looked up by row label + column header, not by a fixed cell
-# ("B7"), so it survives a row being inserted in the sheet. Each value is
-# logged with its exact file/sheet/cell, for the audit trail in results/01_data.md.
+# --- 1. data: read First Republic's 31/12/2021 figures from data/*.xlsx ---
+# Values are looked up by row label + column header, not a fixed cell ("B7"),
+# so it survives a row being inserted. Each value is logged with its exact
+# file/sheet/cell for the audit trail in results/01_data.md.
 
 BS, IS, DEP, CAP = "Balance_Sheets.xlsx", "Income_Statement.xlsx", "Deposits_and_Funding.xlsx", "Regulatory_Capital.xlsx"
 
@@ -165,9 +163,7 @@ def reconcile(d: ExcelData) -> list[str]:
     return out
 
 
-# =============================================================================
-# 2. RATES - Fed funds rate, Cox-Ingersoll-Ross (CIR) model
-# =============================================================================
+# --- 2. rates: Fed funds rate, Cox-Ingersoll-Ross (CIR) model ---
 #   dr = a(b - r) dt + sigma * sqrt(r) dW
 # r is pulled toward the long-run level b, with shocks scaled by sqrt(r) so
 # the rate can't go negative. Simulated with an Euler scheme, full truncation
@@ -225,9 +221,7 @@ def cir_variance(p: RateParams, t_years):
             + p.b * p.sigma**2 / (2 * p.a) * (1 - e) ** 2)
 
 
-# =============================================================================
-# 3. BALANCE SHEET - First Republic at 31/12/2021
-# =============================================================================
+# --- 3. balance sheet: First Republic at 31/12/2021 ---
 @dataclass
 class ModelParams:
     """How the balance sheet reacts to rates. Dollar figures are data; these are assumptions."""
@@ -323,9 +317,7 @@ def base_balance_sheet(d: ExcelData) -> BalanceSheet:
                         cet1=v["cet1"], tier1=v["tier1"], rwa=v["rwa"], y_fix=y_fix)
 
 
-# =============================================================================
-# 4. METRICS - NII, EVE, CET1, LCR on a batch of rate paths
-# =============================================================================
+# --- 4. metrics: NII, EVE, CET1, LCR on a batch of rate paths ---
 def _lagged_rate(r: np.ndarray, k: float) -> np.ndarray:
     """Exponential lag: deposit rates catch up to r at speed k per month."""
     rs = np.empty_like(r)
@@ -417,9 +409,7 @@ def compute_metrics(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> dict:
                 cet1=cet1_ratio(n, bs, par), lcr=lcr(r, bs, par))
 
 
-# =============================================================================
-# 5. STRATEGIES - five balance-sheet actions, tested on the same rate paths
-# =============================================================================
+# --- 5. strategies: five balance-sheet actions, tested on the same rate paths ---
 LEVERS = {
     1: "Mortgage securitisation ($30bn)",
     2: "Pay-fixed interest rate swap ($70bn)",
@@ -463,9 +453,7 @@ def apply_strategy(bs: BalanceSheet, levers=(1, 2, 3, 4, 5)) -> BalanceSheet:
     return b
 
 
-# =============================================================================
-# 6. RUN - write the tables in results/ and the charts in figures/
-# =============================================================================
+# --- 6. run: write the tables in results/ and the charts in figures/ ---
 if __name__ == "__main__":
     print("=== 1. Loading and reconciling data ===")
     data = load_data()
