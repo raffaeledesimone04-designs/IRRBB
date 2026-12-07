@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
+from matplotlib.patches import Patch
 import numpy as np
 import openpyxl
 
@@ -482,7 +484,15 @@ if __name__ == "__main__":
         "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.grid.axis": "y",
         "grid.color": GRID, "grid.linewidth": 0.8, "legend.frameon": False, "figure.dpi": 100,
     })
+    RED, NAVY, STEEL, SLATE, MIST = "#c00000", "#10294a", "#3d5a80", "#8d97a6", "#a9b4c2"
     MONTHS = np.arange(25)
+
+    def spaghetti(ax, x, Y, bad=None, alpha=0.03, lw=0.4):
+        bad = np.zeros(len(Y), bool) if bad is None else bad
+        for mask, c in ((~bad, BLUE), (bad, RED)):
+            if mask.any():
+                segs = np.stack([np.broadcast_to(x, (mask.sum(), len(x))), Y[mask]], axis=2)
+                ax.add_collection(LineCollection(segs, colors=c, alpha=alpha, linewidths=lw, rasterized=True))
 
     def fan(ax, x, series, color=BLUE, label="mean"):
         p5, p25, p75, p95 = np.percentile(series, [5, 25, 75, 95], axis=0)
@@ -500,12 +510,13 @@ if __name__ == "__main__":
         plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4))
-    ax.plot(MONTHS, r[:5].T * 100, color="#b0b0b0", linewidth=0.8)
-    ax.plot([], [], color="#b0b0b0", linewidth=0.8, label="five sample paths")
-    fan(ax, MONTHS, r * 100, label="simulated mean")
-    ax.plot(MONTHS, cir_mean(SCENARIO_HIKE, MONTHS / 12) * 100, color=INK, linestyle=":", linewidth=1.5,
+    spaghetti(ax, MONTHS, r * 100, alpha=0.006, lw=0.3)
+    ax.plot(MONTHS, r.mean(axis=0) * 100, color=INK, linewidth=2, label="simulated mean")
+    ax.plot(MONTHS, cir_mean(SCENARIO_HIKE, MONTHS / 12) * 100, color=RED, linestyle=":", linewidth=1.5,
             label="exact CIR mean")
-    ax.set_title("100,000 Monte Carlo paths of the Fed funds rate (CIR)")
+    ax.plot([], [], color=BLUE, linewidth=1, label=f"{len(r):,} simulated paths")
+    ax.set_ylim(0, np.percentile(r, 99.9) * 100)
+    ax.set_title("Monte Carlo paths of the Fed funds rate (CIR), all 100,000")
     ax.set_xlabel("months from December 2021"); ax.set_ylabel("Fed funds rate (%)")
     ax.set_xlim(0, 24); ax.legend(loc="upper left", fontsize=9)
     save(fig, "fig1_rate_paths.png")
@@ -558,5 +569,81 @@ if __name__ == "__main__":
     fig.suptitle("Hedging strategies at 12 months, on the same 100,000 rate paths", x=0.01, ha="left",
                  fontsize=11, color=INK_2)
     save(fig, "fig4_strategies.png")
+
+    full = apply_strategy(bs)
+    Mf = compute_metrics(r, full, par)
+    ba_rows = []
+    for label, MM, bb in (("No action", M, bs), ("All five combined", Mf, full)):
+        for m_ in (12, 24):
+            e_, l_ = MM["eve"][:, m_], MM["lcr"][:, m_]
+            ba_rows.append([label, f"{m_}m", f"{MM['nii'][:, m_].mean():,.0f}", f"{e_.mean():,.0f}",
+                            f"{(e_ <= 0).mean() * 100:.1f}%", f"{MM['cet1'][:, m_].mean() * 100:.2f}%",
+                            f"{l_.mean() * 100:.1f}%", f"{(l_ < 1).mean() * 100:.1f}%", f"{dv01(bb):,.0f}"])
+    tab3 = md_table(["", "Horizon", "Mean NII ($M)", "Mean EVE ($M)", "P(EVE<=0)", "Mean CET1", "Mean LCR",
+                     "P(LCR<100%)", "DV01 ($M/bp)"], ba_rows)
+    print(tab3)
+    (RESULTS_DIR / "07_before_after.md").write_text(
+        "### Before and after, same 100,000 rate paths\n\n" + tab3 + "\n", encoding="utf-8")
+
+    fig, axs = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
+    for col, (title, MM) in enumerate((("No action", M), ("All five strategies", Mf))):
+        for row, (key, scale, thr, ylab, bad) in enumerate((
+                ("eve", 1000, 0, "EVE ($bn)", lambda a: a[:, m] <= 0),
+                ("lcr", 100, 100, "LCR (%)", lambda a: a[:, m] < 1))):
+            ax = axs[row, col]
+            Y = MM[key] * (1 / scale if key == "eve" else scale)
+            spaghetti(ax, MONTHS, Y, bad(MM[key]), alpha=0.02, lw=0.3)
+            ax.plot(MONTHS, Y.mean(axis=0), color=INK, linewidth=2, label="mean")
+            ax.axhline(thr, color=INK, linestyle="--", linewidth=1)
+            ax.set_xlim(0, 24)
+            lo, hi = (-30, 45) if key == "eve" else (0, 330)
+            ax.set_ylim(lo, hi)
+            ax.set_title(f"{key.upper()}: {title}"); ax.set_ylabel(ylab)
+            if row == 1:
+                ax.set_xlabel("months")
+    axs[0, 0].legend(handles=[Patch(color=BLUE, alpha=0.5, label="equity > 0 / LCR >= 100% at 12m"),
+                              Patch(color=RED, alpha=0.5, label="equity <= 0 / LCR < 100% at 12m")],
+                     loc="upper right", fontsize=8)
+    fig.suptitle("Before and after: every one of the 100,000 paths", x=0.01, ha="left", fontsize=11, color=INK_2)
+    save(fig, "fig5_before_after.png")
+
+    def groups(b):
+        a, l = {}, {}
+        for x in b.assets:
+            k = ("Cash and liquid" if x["name"].startswith("Cash") else
+                 "Residential mortgages" if x["name"].startswith("Single") else
+                 "Securities" if x["name"].startswith("Securities") else
+                 "Other real estate" if x["name"].startswith("Multifamily") else "Other loans and assets")
+            a[k] = a.get(k, 0) + x["amount"] / 1000
+        for x in b.liabilities:
+            k = ("FHLB advances" if "FHLB" in x["name"] else "Deposits" if x["type"] == "dep" else "Other liabilities")
+            l[k] = l.get(k, 0) + x["amount"] / 1000
+        l["Equity"] = b.equity / 1000
+        return a, l
+
+    (a0, l0), (a1_, l1_) = groups(bs), groups(full)
+    a_cols = {"Cash and liquid": RED, "Residential mortgages": NAVY, "Securities": MIST,
+              "Other real estate": STEEL, "Other loans and assets": SLATE}
+    l_cols = {"FHLB advances": RED, "Equity": SLATE, "Deposits": NAVY, "Other liabilities": MIST}
+    fig = plt.figure(figsize=(11, 5.6))
+    gs = fig.add_gridspec(2, 4, height_ratios=[3, 1.3])
+    for i, (d_, cols, tot, ttl) in enumerate(((a0, a_cols, bs.total_assets, "Assets: before"),
+                                              (a1_, a_cols, full.total_assets, "Assets: after"),
+                                              (l0, l_cols, bs.total_assets, "Liabilities and equity: before"),
+                                              (l1_, l_cols, full.total_assets, "Liabilities and equity: after"))):
+        ax = fig.add_subplot(gs[0, i])
+        vals = [d_[k] for k in cols]
+        ax.pie(vals, colors=list(cols.values()), startangle=90, counterclock=False,
+               wedgeprops=dict(width=0.38, edgecolor="white"), pctdistance=0.81,
+               autopct=lambda q: f"{q:.0f}%" if q >= 5 else "",
+               textprops=dict(color="white", fontsize=9, fontweight="bold"))
+        ax.text(0, 0, f"${tot / 1000:,.1f}B", ha="center", va="center", fontsize=11, fontweight="bold", color=INK)
+        ax.set_title(ttl, fontsize=10)
+        ax.grid(False)
+    for j, (d0, d1, cols) in enumerate(((a0, a1_, a_cols), (l0, l1_, l_cols))):
+        axl = fig.add_subplot(gs[1, 2 * j:2 * j + 2]); axl.axis("off")
+        handles = [Patch(color=c, label=f"{k}   {d0[k]:.2f} -> {d1[k]:.2f}") for k, c in cols.items()]
+        axl.legend(handles=handles, loc="upper left", fontsize=9, title="$bn, before -> after", title_fontsize=9)
+    save(fig, "fig6_balance_sheet.png")
 
     print("\nDone. Tables in results/, charts in figures/.")
