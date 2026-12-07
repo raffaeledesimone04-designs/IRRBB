@@ -32,7 +32,7 @@ def md_table(headers, rows) -> str:
     return "\n".join(out)
 
 
-# Section 1
+# Section 1 - Data: read the balance sheet and income statement from the Excel files, check they add up
 
 BS, IS, DEP, CAP = "Balance_Sheets.xlsx", "Income_Statement.xlsx", "Deposits_and_Funding.xlsx", "Regulatory_Capital.xlsx"
 
@@ -147,7 +147,7 @@ def reconcile(d: ExcelData) -> list[str]:
     return out
 
 
-# Section 2
+# Section 2 - Interest rates: CIR model for the Fed funds rate, Monte Carlo simulation
 
 @dataclass
 class RateParams:
@@ -194,7 +194,7 @@ def cir_variance(p: RateParams, t_years):
             + p.b * p.sigma**2 / (2 * p.a) * (1 - e) ** 2)
 
 
-# Section 3
+# Section 3 - Balance sheet: assets and liabilities with durations, deposit betas and model assumptions
 
 @dataclass
 class ModelParams:
@@ -282,7 +282,7 @@ def base_balance_sheet(d: ExcelData) -> BalanceSheet:
                         cet1=v["cet1"], tier1=v["tier1"], rwa=v["rwa"], y_fix=y_fix)
 
 
-# Section 4
+# Section 4 - Risk metrics: NII, EVE, DV01, CET1 and LCR
 
 def _lagged_rate(r: np.ndarray, k: float) -> np.ndarray:
     rs = np.empty_like(r)
@@ -361,7 +361,7 @@ def compute_metrics(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> dict:
                 cet1=cet1_ratio(n, bs, par), lcr=lcr(r, bs, par))
 
 
-# Section 5
+# Section 5 - Strategies: the five balance-sheet actions
 
 LEVERS = {
     1: "Mortgage securitisation ($30bn)",
@@ -401,7 +401,7 @@ def apply_strategy(bs: BalanceSheet, levers=(1, 2, 3, 4, 5)) -> BalanceSheet:
     return b
 
 
-# Section 6
+# Section 6 - Run: tables in results/ and charts in figures/
 
 if __name__ == "__main__":
     print("=== 1. Loading and reconciling data ===")
