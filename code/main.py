@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
 from matplotlib.patches import Patch
 import numpy as np
 import openpyxl
@@ -477,99 +476,6 @@ if __name__ == "__main__":
         "### Strategies at 12 months, same 100,000 rate paths\n\n" + tab2 + "\n", encoding="utf-8")
 
     print("\n=== 7. Drawing charts into figures/ ===")
-    BLUE, BLUE_LIGHT, INK, INK_2, GRID = "#257de0", "#a8cbf3", "#191919", "#666666", "#e6e6e6"
-    plt.rcParams.update({
-        "font.size": 10, "axes.titlesize": 11, "axes.titleweight": "bold", "axes.titlelocation": "left",
-        "axes.edgecolor": INK_2, "axes.labelcolor": INK_2, "xtick.color": INK_2, "ytick.color": INK_2,
-        "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.grid.axis": "y",
-        "grid.color": GRID, "grid.linewidth": 0.8, "legend.frameon": False, "figure.dpi": 100,
-    })
-    RED, NAVY, STEEL, SLATE, MIST = "#c00000", "#10294a", "#3d5a80", "#8d97a6", "#a9b4c2"
-    MONTHS = np.arange(25)
-
-    def spaghetti(ax, x, Y, bad=None, alpha=0.03, lw=0.4):
-        bad = np.zeros(len(Y), bool) if bad is None else bad
-        for mask, c in ((~bad, BLUE), (bad, RED)):
-            if mask.any():
-                segs = np.stack([np.broadcast_to(x, (mask.sum(), len(x))), Y[mask]], axis=2)
-                ax.add_collection(LineCollection(segs, colors=c, alpha=alpha, linewidths=lw, rasterized=True))
-
-    def fan(ax, x, series, color=BLUE, label="mean"):
-        p5, p25, p75, p95 = np.percentile(series, [5, 25, 75, 95], axis=0)
-        ax.fill_between(x, p5, p95, color=color, alpha=0.15, linewidth=0, label="5th-95th pct")
-        ax.fill_between(x, p25, p75, color=color, alpha=0.30, linewidth=0, label="25th-75th pct")
-        ax.plot(x, series.mean(axis=0), color=color, linewidth=2, label=label)
-
-    def threshold(ax, y, text):
-        ax.axhline(y, color=INK, linestyle="--", linewidth=1)
-        ax.annotate(text, xy=(24, y), xytext=(0, 4), textcoords="offset points", ha="right", fontsize=9, color=INK)
-
-    def save(fig, name):
-        fig.tight_layout()
-        fig.savefig(FIGURES_DIR / name, dpi=200, bbox_inches="tight")
-        plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(8, 4))
-    spaghetti(ax, MONTHS, r * 100, alpha=0.006, lw=0.3)
-    ax.plot(MONTHS, r.mean(axis=0) * 100, color=INK, linewidth=2, label="simulated mean")
-    ax.plot(MONTHS, cir_mean(SCENARIO_HIKE, MONTHS / 12) * 100, color=RED, linestyle=":", linewidth=1.5,
-            label="exact CIR mean")
-    ax.plot([], [], color=BLUE, linewidth=1, label=f"{len(r):,} simulated paths")
-    ax.set_ylim(0, np.percentile(r, 99.9) * 100)
-    ax.set_title("Monte Carlo paths of the Fed funds rate (CIR), all 100,000")
-    ax.set_xlabel("months from December 2021"); ax.set_ylabel("Fed funds rate (%)")
-    ax.set_xlim(0, 24); ax.legend(loc="upper left", fontsize=9)
-    save(fig, "fig1_rate_paths.png")
-
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4))
-    fan(a1, MONTHS, M["nii"] / 1000)
-    a1.set_title("Net interest income: stable"); a1.set_ylabel("annualised NII ($bn)"); a1.set_ylim(0, 8)
-    a1.legend(loc="lower left", fontsize=9)
-    fan(a2, MONTHS, M["eve"] / 1000)
-    threshold(a2, basel_limit / 1000, "Basel IRRBB outlier threshold")
-    threshold(a2, 0, "equity wiped out")
-    a2.set_title("Economic value of equity: collapses"); a2.set_ylabel("EVE ($bn)")
-    for a in (a1, a2):
-        a.set_xlabel("months"); a.set_xlim(0, 24)
-    save(fig, "fig2_nii_vs_eve.png")
-
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4))
-    fan(a1, MONTHS, M["cet1"] * 100)
-    threshold(a1, 7, "Basel III minimum 7%")
-    a1.set_ylim(0, 14); a1.set_title("CET1 ratio: looks safe"); a1.set_ylabel("CET1 / RWA (%)")
-    a1.legend(loc="lower left", fontsize=9)
-    fan(a2, MONTHS, M["lcr"] * 100)
-    threshold(a2, 100, "Basel III minimum 100%")
-    a2.set_ylim(0, 130); a2.set_title("Liquidity coverage ratio: breached"); a2.set_ylabel("LCR (%)")
-    for a in (a1, a2):
-        a.set_xlabel("months"); a.set_xlim(0, 24)
-    save(fig, "fig3_cet1_vs_lcr.png")
-
-    p_eve, lcr_mean_ = [], []
-    short_names = ["No action", "Securitisation", "Pay-fixed swap", "Deposit restructuring",
-                   "FHLB liquidity", "Capital raise", "Full package"]
-    for name, levers in cases:
-        b2 = apply_strategy(bs, levers) if levers else bs
-        Ms = compute_metrics(r, b2, par)
-        p_eve.append((Ms["eve"][:, m] <= 0).mean() * 100)
-        lcr_mean_.append(Ms["lcr"][:, m].mean() * 100)
-    names = short_names[::-1]
-    colors = (["#b0b0b0"] + [BLUE_LIGHT] * 5 + [BLUE])[::-1]
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
-    for ax, vals, title, thr in [(a1, p_eve[::-1], "Probability that equity is wiped out (%)", None),
-                                 (a2, lcr_mean_[::-1], "Mean LCR (%), dashed line = 100% minimum", 100)]:
-        ax.barh(names, vals, color=colors, height=0.65)
-        for i, v in enumerate(vals):
-            ax.text(v + max(vals) * 0.01, i, f"{v:.1f}%", va="center", fontsize=9, color=INK)
-        if thr:
-            ax.axvline(thr, color=INK, linestyle="--", linewidth=1)
-        ax.set_title(title)
-        ax.grid(axis="y", visible=False); ax.grid(axis="x", visible=True)
-        ax.set_xlim(0, max(vals) * 1.15)
-    fig.suptitle("Hedging strategies at 12 months, on the same 100,000 rate paths", x=0.01, ha="left",
-                 fontsize=11, color=INK_2)
-    save(fig, "fig4_strategies.png")
-
     full = apply_strategy(bs)
     Mf = compute_metrics(r, full, par)
     ba_rows = []
@@ -585,27 +491,117 @@ if __name__ == "__main__":
     (RESULTS_DIR / "07_before_after.md").write_text(
         "### Before and after, same 100,000 rate paths\n\n" + tab3 + "\n", encoding="utf-8")
 
-    fig, axs = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
-    for col, (title, MM) in enumerate((("No action", M), ("All five strategies", Mf))):
-        for row, (key, scale, thr, ylab, bad) in enumerate((
-                ("eve", 1000, 0, "EVE ($bn)", lambda a: a[:, m] <= 0),
-                ("lcr", 100, 100, "LCR (%)", lambda a: a[:, m] < 1))):
-            ax = axs[row, col]
-            Y = MM[key] * (1 / scale if key == "eve" else scale)
-            spaghetti(ax, MONTHS, Y, bad(MM[key]), alpha=0.02, lw=0.3)
-            ax.plot(MONTHS, Y.mean(axis=0), color=INK, linewidth=2, label="mean")
-            ax.axhline(thr, color=INK, linestyle="--", linewidth=1)
-            ax.set_xlim(0, 24)
-            lo, hi = (-30, 45) if key == "eve" else (0, 330)
-            ax.set_ylim(lo, hi)
-            ax.set_title(f"{key.upper()}: {title}"); ax.set_ylabel(ylab)
-            if row == 1:
-                ax.set_xlabel("months")
-    axs[0, 0].legend(handles=[Patch(color=BLUE, alpha=0.5, label="equity > 0 / LCR >= 100% at 12m"),
-                              Patch(color=RED, alpha=0.5, label="equity <= 0 / LCR < 100% at 12m")],
-                     loc="upper right", fontsize=8)
-    fig.suptitle("Before and after: every one of the 100,000 paths", x=0.01, ha="left", fontsize=11, color=INK_2)
-    save(fig, "fig5_before_after.png")
+    RED_BAR, BLUE_BAR, DARKRED, PATH_BLUE = "#e05a5a", "#6ec6ff", "#8b0000", "#1f77b4"
+    INK = "#191919"
+    RED, NAVY, STEEL, SLATE, MIST = "#c00000", "#10294a", "#3d5a80", "#8d97a6", "#a9b4c2"
+    plt.rcParams.update({
+        "font.size": 9, "axes.titlesize": 10, "axes.titleweight": "bold", "axes.grid": True,
+        "grid.color": "#e0e0e0", "grid.linewidth": 0.7, "legend.frameon": True, "legend.framealpha": 0.9,
+        "legend.fontsize": 8, "figure.dpi": 100,
+    })
+    MONTHS = np.arange(25)
+    m = 12
+
+    def save(fig, name):
+        fig.tight_layout()
+        fig.savefig(FIGURES_DIR / name, dpi=200, bbox_inches="tight")
+        plt.close(fig)
+
+    def hist_bars(ax, x, thr, nbins=40):
+        w = (x.max() - x.min()) / nbins
+        start = thr - np.ceil((thr - x.min()) / w) * w
+        counts, edges = np.histogram(x, bins=np.arange(start, x.max() + w, w))
+        centers = (edges[:-1] + edges[1:]) / 2
+        ax.bar(centers, counts, width=np.diff(edges), edgecolor="black", linewidth=0.7,
+               color=[RED_BAR if c < thr else BLUE_BAR for c in centers])
+        ax.set_ylabel("Frequency (Number of Scenarios)")
+
+    def spaghetti(ax, Y, n_show=200):
+        for y in Y[:n_show]:
+            ax.plot(MONTHS, y, color=PATH_BLUE, alpha=0.22, linewidth=0.9)
+
+    # Figure 1: Fed funds rate paths
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    spaghetti(ax, r * 100)
+    ax.plot([], [], color=PATH_BLUE, alpha=0.6, label="200 of the 100,000 paths")
+    ax.plot(MONTHS, r.mean(axis=0) * 100, color="black", linewidth=2.5, label="Expected average rate (all 100,000 paths)")
+    ax.plot(MONTHS, np.percentile(r, 95, axis=0) * 100, color="#d62728", linestyle="--", linewidth=2,
+            label="Adverse scenario, 95th percentile (all 100,000 paths)")
+    ax.set_title("Fed Rates Monte Carlo Simulation (CIR Stress Test Scenario)")
+    ax.set_xlabel("Months (0 = December 2021)"); ax.set_ylabel("Fed Rate (%)")
+    ax.set_xlim(0, 24); ax.set_ylim(bottom=0); ax.legend(loc="upper left")
+    save(fig, "fig1_rate_paths.png")
+
+    # Figure 2: 12-month NII and EVE distributions
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
+    nii12, nii0 = M["nii"][:, m], M["nii"][0, 0]
+    hist_bars(a1, nii12, nii0)
+    a1.axvline(nii0, color=DARKRED, linestyle="--", linewidth=2, label=f"Today's NII (${nii0:,.0f}M)")
+    a1.axvline(np.percentile(nii12, 5), color="navy", linestyle=":", linewidth=2,
+               label=f"NII 5th percentile (${np.percentile(nii12, 5):,.0f}M)")
+    a1.set_title(f"NII Distribution at 12 Months (Probability below today's NII: {(nii12 < nii0).mean() * 100:.1f}%)")
+    a1.set_xlabel("Annualised Net Interest Income ($ Millions)"); a1.legend(loc="upper left")
+    eve12, eve0 = M["eve"][:, m] / 1000, M["eve"][0, 0] / 1000
+    hist_bars(a2, eve12, 0)
+    a2.axvline(0, color=DARKRED, linestyle="--", linewidth=2, label="Capital Insolvency (EVE = 0)")
+    a2.axvline(eve0, color="black", linestyle=":", linewidth=2, label=f"Initial Equity (${eve0:.1f}B)")
+    a2.set_title(f"EVE Distribution at 12 Months (Probability EVE <= 0: {(eve12 <= 0).mean() * 100:.1f}%)")
+    a2.set_xlabel("Economic Value of Equity - EVE ($ Billions)"); a2.legend(loc="upper left")
+    save(fig, "fig2_nii_eve_distributions.png")
+
+    # Figure 3: EVE distribution, before and after
+    fig, axs = plt.subplots(1, 2, figsize=(12, 4.8), sharey=True)
+    for ax, MM, name in ((axs[0], M, "Before: no action"), (axs[1], Mf, "After: full package")):
+        x, e0 = MM["eve"][:, m] / 1000, MM["eve"][0, 0] / 1000
+        hist_bars(ax, x, 0)
+        ax.axvline(0, color=DARKRED, linestyle="--", linewidth=2, label="Capital Insolvency (EVE = 0)")
+        ax.axvline(e0, color="black", linestyle=":", linewidth=2, label=f"Initial Equity (${e0:.1f}B)")
+        ax.set_title(f"{name}\nEVE Distribution at 12 Months (Probability EVE <= 0: {(x <= 0).mean() * 100:.1f}%)")
+        ax.set_xlabel("Economic Value of Equity - EVE ($ Billions)"); ax.legend(loc="upper left")
+    save(fig, "fig3_eve_before_after.png")
+
+    # Figure 4: NII paths, before and after
+    fig, axs = plt.subplots(1, 2, figsize=(12, 4.8))
+    for ax, MM, name, notional in ((axs[0], M, "Before: no action", 0), (axs[1], Mf, "After: full package", 70)):
+        Y = MM["nii"]
+        for y in Y[:200]:
+            ax.plot(MONTHS, y, color=RED if y[m] < y[0] else PATH_BLUE, alpha=0.25, linewidth=0.9)
+        ax.plot(MONTHS, Y.mean(axis=0), color="black", linewidth=2.5, label="Expected average NII (all 100,000 paths)")
+        ax.axhline(Y[0, 0], color=DARKRED, linestyle="--", linewidth=2, label=f"Starting NII (${Y[0, 0]:,.0f}M)")
+        ax.set_title(f"{name}\nNII Spaghetti Plot (swap notional = ${notional}B)")
+        ax.set_xlabel("Months (0 = December 2021)"); ax.set_ylabel("Annualised NII ($ Millions)")
+        ax.set_xlim(0, 24); ax.legend(loc="lower right" if notional else "lower left")
+    save(fig, "fig4_nii_before_after.png")
+
+    # Figure 5: impact of the strategies at 12 months
+    tier1 = bs.tier1
+    deve_no = (M["eve"][:, m].mean() - M["eve"][0, 0]) / tier1 * 100
+    deve_st = (Mf["eve"][:, m].mean() - Mf["eve"][0, 0]) / tier1 * 100
+    panels = [("Mean NII, $M", M["nii"][:, m].mean(), Mf["nii"][:, m].mean(), None, "{:,.0f}", False),
+              ("Mean change in EVE, % of Tier 1", deve_no, deve_st, -15, "{:+.0f}%", True),
+              ("Mean LCR, %", M["lcr"][:, m].mean() * 100, Mf["lcr"][:, m].mean() * 100, 100, "{:.1f}%", True),
+              ("Mean CET1, %", M["cet1"][:, m].mean() * 100, Mf["cet1"][:, m].mean() * 100, 7, "{:.2f}%", True)]
+    limit_names = [None, "Basel IRRBB limit: -15%", "Basel III limit: 100%", "Basel III limit: 7%"]
+    fig, axs = plt.subplots(1, 4, figsize=(13, 4.6))
+    for ax, (title, v0, v1, lim, fmt, has_limit), ln in zip(axs, panels, limit_names):
+        fails = [(v0 < lim) if has_limit else False, (v1 < lim) if has_limit else False]
+        cols = [RED if f else (STEEL if not has_limit else NAVY) for f in fails]
+        cols[1] = RED if fails[1] else NAVY
+        ax.bar(["No action", "Strategy"], [v0, v1], color=cols, width=0.6)
+        if lim is not None:
+            ax.axhline(lim, color=RED, linestyle="--", linewidth=1.5, label=ln)
+            ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.32), frameon=False, fontsize=9, labelcolor=RED)
+        for xi, v in enumerate((v0, v1)):
+            ax.annotate(fmt.format(v), (xi, v), xytext=(0, 5 if v >= 0 else -14), textcoords="offset points",
+                        ha="center", fontweight="bold", color=NAVY)
+        ax.axhline(0, color="#8d97a6", linewidth=1)
+        ax.set_title(title); ax.grid(False)
+        ax.spines[["top", "right"]].set_visible(False)
+        top = max(v0, v1, lim if lim is not None else v0)
+        bot = min(v0, v1, lim if lim is not None else v0, 0)
+        ax.set_ylim(bot - (top - bot) * 0.12, top + (top - bot) * 0.18)
+    fig.suptitle("Impact of the strategies: no action vs full package, t = 12m", x=0.01, ha="left", fontsize=11)
+    save(fig, "fig5_impact_strategies.png")
 
     def groups(b):
         a, l = {}, {}

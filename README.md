@@ -55,27 +55,27 @@ Duration gap: 6.36 years (assets 7.06y, liabilities 0.70y). DV01: −$116M per +
 
 ![Rate paths](figures/fig1_rate_paths.png)
 
-*Figure 1.* Each of the 100,000 simulated Fed funds paths is drawn as a thin line; where they overlap the picture fills in, and the black line is the mean. The simulation covers a wide range of tightening scenarios, from 0.25% in December 2021 to a mean of 3.6% after 12 months. First Republic's balance sheet was built in a low-rate environment. When rates rise this fast, the value of long-duration mortgages falls while deposits become more expensive and less stable. The simulated mean tracks the exact CIR mean, which supports the numerical implementation.
+*Figure 1.* Two hundred of the 100,000 simulated Fed funds paths are drawn for readability; the mean (black) and the 95th percentile (red, dashed) are computed on all 100,000. Rates start at 0.25% in December 2021 and reach a mean of 3.6% after 12 months, with the 95th percentile close to 5%. First Republic's balance sheet was built in a low-rate environment: when rates rise this fast, the value of long-duration mortgages falls while deposits become more expensive and less stable. The simulated mean matches the exact CIR mean (3.611% vs 3.589% at 12 months).
 
-![NII vs EVE](figures/fig2_nii_vs_eve.png)
+![NII and EVE distributions](figures/fig2_nii_eve_distributions.png)
 
-*Figure 2.* This is the central result of the project. Net interest income stays in a narrow range (about $4.4-4.8bn a year), so the bank looks profitable. EVE, which values the whole balance sheet at market rates, falls below zero within six months in most paths and breaches the Basel IRRBB outlier threshold. Earnings hide the loss in the value of fixed-rate assets, and accounting profitability and economic value diverge.
+*Figure 2.* This is the central result of the project, shown as the distribution of outcomes at 12 months across the 100,000 paths. Net interest income stays close to today's level (the red bars, below today's NII, are 15.3% of paths), so the bank looks profitable. The economic value of equity, which values the whole balance sheet at market rates, is below zero in 99.0% of paths: the bank is insolvent on an economic basis while its income statement still looks healthy. Earnings hide the loss in the value of fixed-rate assets.
 
-![CET1 vs LCR](figures/fig3_cet1_vs_lcr.png)
+![EVE before and after](figures/fig3_eve_before_after.png)
 
-*Figure 3.* CET1 remains above the 7% minimum while the LCR drops below 100%. This explains why traditional capital metrics did not signal the severity of the problem: unrealised losses on loans and held-to-maturity securities are not deducted from regulatory capital, so the bank looks adequately capitalised while its liquidity buffer shrinks as bond values fall and uninsured deposits start to leave. This is the pattern observed at First Republic in early 2023.
+*Figure 3.* The same EVE distribution before and after the full package of strategies. Without action almost the whole distribution is below zero. With the package, equity is positive in every one of the 100,000 paths, centred around $12bn.
 
-![Strategies](figures/fig4_strategies.png)
+![NII before and after](figures/fig4_nii_before_after.png)
 
-*Figure 4.* The five strategies address different weaknesses. The swap cuts the probability of negative equity the most among single actions, and securitisation restores the LCR. Only the combined package fixes both. The result suggests the collapse was not inevitable, although the package does not eliminate rate risk entirely (DV01 remains −$29M per bp).
+*Figure 4.* NII paths before and after. Without action NII first rises, because floating-rate assets reprice before deposits do, and then falls as deposit costs catch up. With the package NII starts much lower, at $1.9bn against $4.5bn, because the swap pays 2% fixed while receiving the 0.25% floating rate, and then rises as rates go up. This is the cost of the hedge, paid in current earnings. Red lines are paths ending below the starting NII at 12 months.
 
-![Before and after](figures/fig5_before_after.png)
+![Impact of the strategies](figures/fig5_impact_strategies.png)
 
-*Figure 5.* The same 100,000 paths, before and after the full package. Red lines are paths where equity is wiped out (top) or the LCR is below 100% (bottom) at 12 months. Without action almost every path is red on both indicators. With all five strategies none is: EVE stays positive (about $11bn on average at 24 months) and the LCR stays well above the Basel minimum. This is the evidence that the bank was not doomed: the same rate shocks, applied to a differently positioned balance sheet, leave it solvent and liquid in the model.
+*Figure 5.* No action against the full package at 12 months, with the regulatory limits. The package lifts the LCR from 60.8% to 197.0%, well above the Basel III minimum of 100%, and CET1 from 10.67% to 13.72%. CET1 passes even without action: unrealised losses on loans and held-to-maturity securities are not deducted from regulatory capital, so the capital ratio did not signal the problem. The change in EVE improves from −172% to −39% of Tier 1 but remains beyond the 15% Basel IRRBB outlier limit, so the package makes the bank safer, not compliant on this test.
 
 ![Balance sheet](figures/fig6_balance_sheet.png)
 
-*Figure 6.* How the strategies change the balance sheet. Securitisation and the extra FHLB advances raise cash and liquid assets from $13bn to $60bn, shrinking the share of long-duration mortgages from 42% to 24% of assets. The balance sheet grows from $181.1bn to $198.2bn, funded by $15bn of new advances and $2.1bn of new equity. The swap does not appear here because it is off-balance-sheet.
+*Figure 6.* How the strategies change the balance sheet. Securitisation and the extra FHLB advances raise cash and liquid assets from $13bn to $60bn, shrinking the share of residential mortgages from 42% to 24% of assets. The balance sheet grows from $181.1bn to $198.2bn, funded by $15bn of new advances and $2.1bn of new equity. The swap does not appear here because it is off-balance-sheet.
 
 ## Management Strategies
 
@@ -106,7 +106,7 @@ The swap is what closes the EVE gap; securitisation is what restores the LCR. No
 | All five combined | 12m | 6,425 | 11,961 | 0.0% | 13.72% | 197.0% | 0.0% | −29 |
 | All five combined | 24m | 6,944 | 11,281 | 0.0% | 16.89% | 184.9% | 0.0% | −29 |
 
-With the full package the bank passes every test in the model: positive equity and an LCR above 100% in all 100,000 paths. A residual duration exposure remains (DV01 of −$29M per bp), so the bank is safer, not immune.
+With the full package, equity is positive and the LCR is above 100% in all 100,000 paths. Two caveats remain: the change in EVE is still beyond the 15% IRRBB outlier limit (−39% of Tier 1), and a residual duration exposure remains (DV01 of −$29M per bp). The bank is safer, not immune, and the hedge costs current income (Figure 4).
 
 ## Modelling Assumptions
 
@@ -122,7 +122,7 @@ Dollar amounts are data. How the balance sheet reacts to rates is a set of model
 
 ## Limitations
 
-The balance sheet is static: no growth and no credit losses. Rates move in a parallel shift. Deposit run-off depends only on rates, whereas the actual March 2023 run was also a confidence shock that the model does not capture. Strategies are modelled at par and without execution costs, which flatters securitisation in particular. These results describe the bank's structural exposure to rates, not a forecast of what would have happened.
+The balance sheet is static: no growth and no credit losses. Rates move in a parallel shift. Deposit run-off depends only on rates, whereas the actual March 2023 run was also a confidence shock that the model does not capture. The swap's negative carry is included, but fees, collateral and any loss on selling mortgages below par are not, which flatters securitisation in particular. These results describe the bank's structural exposure to rates, not a forecast of what would have happened.
 
 ## Code Structure
 
