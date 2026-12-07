@@ -1,28 +1,41 @@
-# First Republic Bank: interest rate risk and balance sheet management
+# First Republic Bank: Interest Rate Risk and Balance Sheet Management
 
 Raffaele De Simone · Sapienza University of Rome · course *International Banking and Capital Markets*
 
----
+Monte Carlo simulation of interest rate risk, liquidity stress and Basel metrics, using First Republic Bank as a case study.
 
-This repository presents a Monte Carlo stress test of First Republic Bank's balance sheet at 31 December 2021, just before the Fed's 2022 hiking cycle. First Republic failed in May 2023 not because of bad loans but because its balance sheet could not withstand rising rates.
+## Project Overview
 
-I simulate 100,000 paths of the Fed funds rate with a CIR model, and on every path I revalue the bank: net interest income (NII), economic value of equity (EVE, the Basel IRRBB metric), the CET1 capital ratio and the liquidity coverage ratio (LCR). I then compare five balance-sheet strategies on the same 100,000 paths, so the differences between them come from the strategy and not from simulation noise.
+First Republic Bank failed in May 2023 after a rapid deposit run. The collapse is often described as a liquidity crisis. This project argues that the underlying problem was interest rate risk: a balance sheet of long-duration, fixed-rate assets funded by short-term deposits. The run was the mechanism through which hidden losses became visible.
 
-Balance sheet, income statement, deposit and capital figures are from First Republic's public filings (10-K, FFIEC Call Reports).
+Using the bank's public filings, Basel metrics and a Monte Carlo simulation of future Fed funds rates, I measure how rising rates affect profitability, economic value and liquidity at 31 December 2021, just before the Fed's 2022 tightening cycle. I then test whether realistic balance-sheet actions would have reduced the vulnerability.
 
-## Charts
+## Research Question
 
-![Rate paths](figures/fig1_rate_paths.png)
+Could First Republic Bank have protected itself, ex ante, against the Federal Reserve tightening cycle?
 
-![NII vs EVE](figures/fig2_nii_vs_eve.png)
+- How exposed was the balance sheet to rising rates?
+- Which Basel indicators signalled the problem, and which did not?
+- Could realistic hedging and balance-sheet actions have reduced the exposure?
 
-![CET1 vs LCR](figures/fig3_cet1_vs_lcr.png)
+## Methodology
 
-![Strategies](figures/fig4_strategies.png)
+The analysis combines four steps:
 
-*NII, EVE, CET1 and LCR are the metrics Basel's IRRBB framework and US prudential regulation require banks to monitor for interest rate risk.*
+1. Reconstruction of the 31 December 2021 balance sheet from First Republic's public filings (10-K, FFIEC Call Reports), reconciled to reported totals.
+2. Interest rate modelling: 100,000 paths of the Fed funds rate over 24 months.
+3. Revaluation of the bank on every path: net interest income (NII), economic value of equity (EVE, the Basel IRRBB metric), the CET1 ratio and the liquidity coverage ratio (LCR).
+4. Scenario analysis of five management strategies, all run on the same 100,000 paths so that differences come from the strategy and not from simulation noise.
 
-## Results
+Rates follow a Cox-Ingersoll-Ross (CIR) process: they are pulled towards a long-run level and cannot become negative. The simulated mean is checked against the closed-form CIR mean (3.611% simulated vs 3.589% exact at 12 months).
+
+## Key Findings
+
+- EVE turns negative in almost every rate scenario: at 12 months equity is wiped out in 99.0% of paths.
+- The LCR falls well below the Basel minimum of 100% in every scenario.
+- CET1 stays above regulatory minimums and even rises, because retained earnings accumulate and unrealised losses are not deducted.
+- Regulatory capital looks adequate while economic value collapses.
+- The main vulnerability is the duration mismatch (assets 7.06 years, liabilities 0.70 years), not credit quality.
 
 ### Table 1 — the bank with no action
 *Hiking scenario, 100,000 paths*
@@ -37,6 +50,28 @@ Balance sheet, income statement, deposit and capital figures are from First Repu
 | Liquidity coverage ratio | 111.7% | 70.6% | 60.8% | 56.3% |
 
 Duration gap: 6.36 years (assets 7.06y, liabilities 0.70y). DV01: −$116M per +1bp.
+
+## Charts
+
+![Rate paths](figures/fig1_rate_paths.png)
+
+*Figure 1.* The simulation covers a wide range of tightening scenarios, from 0.25% in December 2021 to a mean of 3.6% after 12 months. First Republic's balance sheet was built in a low-rate environment. When rates rise this fast, the value of long-duration mortgages falls while deposits become more expensive and less stable. The simulated mean tracks the exact CIR mean, which supports the numerical implementation.
+
+![NII vs EVE](figures/fig2_nii_vs_eve.png)
+
+*Figure 2.* This is the central result of the project. Net interest income stays in a narrow range (about $4.4-4.8bn a year), so the bank looks profitable. EVE, which values the whole balance sheet at market rates, falls below zero within six months in most paths and breaches the Basel IRRBB outlier threshold. Earnings hide the loss in the value of fixed-rate assets, and accounting profitability and economic value diverge.
+
+![CET1 vs LCR](figures/fig3_cet1_vs_lcr.png)
+
+*Figure 3.* CET1 remains above the 7% minimum while the LCR drops below 100%. This explains why traditional capital metrics did not signal the severity of the problem: unrealised losses on loans and held-to-maturity securities are not deducted from regulatory capital, so the bank looks adequately capitalised while its liquidity buffer shrinks as bond values fall and uninsured deposits start to leave. This is the pattern observed at First Republic in early 2023.
+
+![Strategies](figures/fig4_strategies.png)
+
+*Figure 4.* The five strategies address different weaknesses. The swap cuts the probability of negative equity the most among single actions, and securitisation restores the LCR. Only the combined package fixes both. The result suggests the collapse was not inevitable, although the package does not eliminate rate risk entirely (DV01 remains −$29M per bp).
+
+## Management Strategies
+
+Five actions are tested at 12 months on the same rate paths.
 
 ### Table 2 — strategies compared, 12 months
 *Same 100,000 rate paths for every row*
@@ -53,11 +88,23 @@ Duration gap: 6.36 years (assets 7.06y, liabilities 0.70y). DV01: −$116M per +
 
 The swap is what closes the EVE gap; securitisation is what restores the LCR. No single lever fixes both.
 
-## Assumptions and limits
+## Modelling Assumptions
 
-Dollar amounts are data; everything about how the balance sheet reacts to rates (durations, deposit betas, run-off speeds, the terms of each strategy) is a modelling assumption, declared in `code/main.py`. The balance sheet is static (no growth, no credit losses), rates move in a parallel shift, and deposit run-off depends only on rates — the actual March 2023 run was also a confidence shock. Strategies are modelled without execution costs. These results describe the bank's structural exposure to rates, not a forecast of what would have happened.
+Dollar amounts are data. How the balance sheet reacts to rates is a set of modelling assumptions, each tagged `[ASSUMPTION]` in `code/main.py`.
 
-## Code
+**Interest rate assumptions.** The mean-reversion speed (1.8) and long-run level (4.25%) are calibrated by judgement so that the 12-month mean rate is close to the path the Fed followed in 2022. Volatility (0.08) is chosen to give a plausible spread of scenarios. None of them is estimated statistically on historical data.
+
+**Deposit behaviour assumptions.** Deposit rates adjust gradually (25% of the gap per month) with betas between 0.30 and 0.90 on interest-bearing products. Non-interest-bearing balances migrate to paying accounts as rates rise. Uninsured deposits run off at 25% over 30 days in the base case, with an extra 5 percentage points for every 1 percentage point of rate increase, capped at 80%. Insured deposits run off at 5%.
+
+**Balance-sheet assumptions.** Durations are typical values by asset class (for example 11 years for single-family mortgages, 8 for securities, 7 for multifamily and CRE, under 1 year for most deposits), since First Republic does not publish them at this level. Long-term yields move 0.8 times the Fed funds change. The fixed-rate yield is calibrated so that interest income matches Q4 2021.
+
+**Basel and liquidity assumptions.** Securities count as HQLA at 85% of market value. The EVE outlier threshold is 15% of Tier 1 capital, as in the Basel IRRBB standard. The strategy sizes are chosen to be of the same order as the gap the model finds; they are illustrative, not actions First Republic took.
+
+## Limitations
+
+The balance sheet is static: no growth and no credit losses. Rates move in a parallel shift. Deposit run-off depends only on rates, whereas the actual March 2023 run was also a confidence shock that the model does not capture. Strategies are modelled at par and without execution costs, which flatters securitisation in particular. These results describe the bank's structural exposure to rates, not a forecast of what would have happened.
+
+## Code Structure
 
 ```
 ├── code/
