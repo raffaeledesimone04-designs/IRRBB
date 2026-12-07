@@ -1,14 +1,6 @@
 """
 First Republic Bank - interest rate risk Monte Carlo.
 
-Simulates 100,000 paths of the Fed funds rate (CIR model), revalues the
-31/12/2021 balance sheet on every path, and reports NII, EVE, CET1 and LCR.
-Also compares five balance-sheet strategies on the same paths.
-
-Dollar amounts are read from data/*.xlsx (First Republic's public filings).
-Everything about how the balance sheet reacts to rates - durations, deposit
-betas, run-off speeds - is a modelling assumption, tagged [ASSUMPTION] below.
-
 Run:   python code/main.py
 Writes tables to results/ and charts to figures/.
 """
@@ -23,14 +15,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import openpyxl
 
-ROOT = Path(__file__).resolve().parent.parent   # repo root (this file lives in code/)
+ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("FRB_DATA_DIR", ROOT / "data"))
 RESULTS_DIR = ROOT / "results"
 FIGURES_DIR = ROOT / "figures"
 RESULTS_DIR.mkdir(exist_ok=True)
 FIGURES_DIR.mkdir(exist_ok=True)
 
-HORIZONS = [6, 12, 18, 24]   # months at which we print a summary row
+HORIZONS = [6, 12, 18, 24]
 
 
 def md_table(headers, rows) -> str:
@@ -39,10 +31,7 @@ def md_table(headers, rows) -> str:
     return "\n".join(out)
 
 
-# --- 1. data: read First Republic's 31/12/2021 figures from data/*.xlsx ---
-# Values are looked up by row label + column header, not a fixed cell ("B7"),
-# so it survives a row being inserted. Each value is logged with its exact
-# file/sheet/cell for the audit trail in results/01_data.md.
+# Section 1
 
 BS, IS, DEP, CAP = "Balance_Sheets.xlsx", "Income_Statement.xlsx", "Deposits_and_Funding.xlsx", "Regulatory_Capital.xlsx"
 
@@ -51,8 +40,8 @@ class ExcelData:
     def __init__(self, folder: Path = DATA_DIR):
         self.folder = Path(folder)
         self._sheets = {}
-        self.v: dict[str, float] = {}        # key -> value, e.g. v["total_assets"]
-        self.source: list[tuple] = []        # (key, value, file, sheet, cell)
+        self.v: dict[str, float] = {}
+        self.source: list[tuple] = []
 
     def _sheet(self, file: str, sheet: str):
         if (file, sheet) not in self._sheets:
@@ -84,7 +73,6 @@ class ExcelData:
 def load_data(folder: Path = DATA_DIR) -> ExcelData:
     d = ExcelData(folder)
     bs = lambda k, row: d.read(k, BS, "BS 31 Dec 2021", row, "31 Dec 2021", 4)
-    # assets
     bs("cash", "Cash and cash equivalents")
     bs("afs", "Debt securities available-for-sale (AFS)")
     bs("htm", "Debt securities held-to-maturity (HTM), net")
@@ -109,7 +97,6 @@ def load_data(folder: Path = DATA_DIR) -> ExcelData:
     bs("goodwill", "Goodwill and other intangible assets")
     bs("other_assets", "Other assets")
     bs("total_assets", "TOTAL ASSETS")
-    # liabilities and equity
     bs("dep_nib", "Noninterest-bearing checking")
     bs("dep_ib_checking", "Interest-bearing checking")
     bs("dep_money_market", "Money market checking")
@@ -121,7 +108,6 @@ def load_data(folder: Path = DATA_DIR) -> ExcelData:
     bs("subordinated", "Subordinated notes")
     bs("other_liabilities", "Other liabilities")
     bs("equity", "TOTAL SHAREHOLDERS' EQUITY")
-    # income statement
     inc = lambda k, row, col="Q4 2021": d.read(k, IS, "Income Statement", row, col, 4)
     inc("int_income_q4", "Total interest income")
     inc("int_exp_deposits_q4", "Deposits")
@@ -130,11 +116,9 @@ def load_data(folder: Path = DATA_DIR) -> ExcelData:
     inc("pref_div_q4", "Dividends on preferred stock")
     inc("pretax_income_fy22", "Income before income taxes", "FY 2022")
     inc("tax_fy22", "Provision for income taxes", "FY 2022")
-    # insured / uninsured deposits - the split that mattered in the March 2023 run
     dp = lambda k, row: d.read(k, DEP, "Deposits and Funding", row, "31 Dec 2021", 5)
     dp("dep_total_call", "Total deposits")
     dp("dep_uninsured", "Estimated uninsured deposits")
-    # regulatory capital
     cp = lambda k, row: d.read(k, CAP, "Regulatory Capital", row, "31 Dec 2021", 4)
     cp("cet1", "Common Equity Tier 1 capital")
     cp("tier1", "Tier 1 capital")
@@ -143,7 +127,6 @@ def load_data(folder: Path = DATA_DIR) -> ExcelData:
 
 
 def reconcile(d: ExcelData) -> list[str]:
-    """Check that the pieces read above add up to the reported totals."""
     v, out = d.v, []
     asset_keys = ["cash", "afs", "htm", "equity_sec", "single_family", "heloc", "sf_construction",
                   "multifamily", "cre", "mf_construction", "capital_call", "tax_exempt", "other_business",
@@ -163,33 +146,24 @@ def reconcile(d: ExcelData) -> list[str]:
     return out
 
 
-# --- 2. rates: Fed funds rate, Cox-Ingersoll-Ross (CIR) model ---
-#   dr = a(b - r) dt + sigma * sqrt(r) dW
-# r is pulled toward the long-run level b, with shocks scaled by sqrt(r) so
-# the rate can't go negative. Simulated with an Euler scheme, full truncation
-# (clip r at 0 before taking its square root).
+# Section 2
+
 @dataclass
 class RateParams:
-    r0: float = 0.0025       # Fed funds rate, end-2021 = 0.25%   [DATA]
-    a: float = 1.8           # mean-reversion speed               [ASSUMPTION]
-    b: float = 0.0425        # long-run level = 4.25%             [ASSUMPTION]
-    sigma: float = 0.08      # volatility                         [ASSUMPTION]
+    r0: float = 0.0025       # [DATA]
+    a: float = 1.8           # [ASSUMPTION]
+    b: float = 0.0425        # [ASSUMPTION]
+    sigma: float = 0.08      # [ASSUMPTION]
     months: int = 24
-    n: int = 100_000         # number of Monte Carlo paths
+    n: int = 100_000
     seed: int = 42
 
 
-SCENARIO_BASE = RateParams(a=0.5)    # slow normalisation, 12m mean ~1.8%
-SCENARIO_HIKE = RateParams(a=1.8)    # hiking cycle, 12m mean ~3.6% - used below
+SCENARIO_BASE = RateParams(a=0.5)
+SCENARIO_HIKE = RateParams(a=1.8)
 
 
 def simulate_cir(p: RateParams, antithetic: bool = True, substeps: int = 4) -> np.ndarray:
-    """Returns an (n x months+1) matrix of rates; column 0 is today's rate.
-
-    substeps: Euler steps per month (more = finer discretisation).
-    antithetic: pair each path's shocks z with their mirror -z, which cancels
-    some of the sampling noise in the mean without simulating more paths.
-    """
     rng = np.random.default_rng(p.seed)
     dt = 1 / 12 / substeps
     steps = p.months * substeps
@@ -210,41 +184,35 @@ def simulate_cir(p: RateParams, antithetic: bool = True, substeps: int = 4) -> n
 
 
 def cir_mean(p: RateParams, t_years):
-    """Closed-form CIR mean, used to validate the simulation above."""
     return p.b + (p.r0 - p.b) * np.exp(-p.a * np.asarray(t_years))
 
 
 def cir_variance(p: RateParams, t_years):
-    """Closed-form CIR variance, same purpose as cir_mean."""
     e = np.exp(-p.a * np.asarray(t_years))
     return (p.r0 * p.sigma**2 / p.a * (e - e**2)
             + p.b * p.sigma**2 / (2 * p.a) * (1 - e) ** 2)
 
 
-# --- 3. balance sheet: First Republic at 31/12/2021 ---
+# Section 3
+
 @dataclass
 class ModelParams:
-    """How the balance sheet reacts to rates. Dollar figures are data; these are assumptions."""
-    rho: float = 0.8              # long yields move 0.8x the Fed rate          [ASSUMPTION]
-    k_deposits: float = 0.25      # deposit repricing speed, per month         [ASSUMPTION]
-    migration: float = 0.05       # NIB -> paying accounts, per 1pp of hikes   [ASSUMPTION]
-    tax: float = 0.22             # tax rate                        [DATA: FY2022 tax / pre-tax income]
-    ni0: float = 1600.0           # starting annual net income      [DATA: Q4 2021 x 4]
-    pref_div: float = 128.0       # preferred dividends             [DATA: Q4 2021 x 4]
-    payout: float = 0.25          # share of earnings paid out, not retained   [ASSUMPTION]
-    f0: float = 0.25              # 30-day run-off, uninsured deposits, today  [ASSUMPTION]
-    k_run: float = 0.05           # extra run-off per 1pp of hikes             [ASSUMPTION]
-    f_max: float = 0.80           # cap on 30-day uninsured run-off            [ASSUMPTION]
-    f_insured: float = 0.05       # 30-day run-off, insured deposits           [ASSUMPTION]
-    haircut_sec: float = 0.85     # securities as % of value in HQLA           [ASSUMPTION]
+    rho: float = 0.8              # [ASSUMPTION]
+    k_deposits: float = 0.25      # [ASSUMPTION]
+    migration: float = 0.05       # [ASSUMPTION]
+    tax: float = 0.22             # [DATA]
+    ni0: float = 1600.0           # [DATA]
+    pref_div: float = 128.0       # [DATA]
+    payout: float = 0.25          # [ASSUMPTION]
+    f0: float = 0.25              # [ASSUMPTION]
+    k_run: float = 0.05           # [ASSUMPTION]
+    f_max: float = 0.80           # [ASSUMPTION]
+    f_insured: float = 0.05       # [ASSUMPTION]
+    haircut_sec: float = 0.85     # [ASSUMPTION]
 
 
 @dataclass
 class BalanceSheet:
-    """Each asset/liability is a dict with `amount` ($M) and a `type`:
-    var = reprices with the Fed rate immediately, fix = never reprices,
-    dep = deposit, reprices slowly (see nii()), nr = no rate exposure.
-    `D` is duration in years (see eve())."""
     assets: list
     liabilities: list
     uninsured_share: float
@@ -252,7 +220,7 @@ class BalanceSheet:
     tier1: float
     rwa: float
     y_fix: float
-    swap_notional: float = 0.0     # $M notional, pay-fixed swap (0 = no hedge)
+    swap_notional: float = 0.0
     swap_rate: float = 0.02
     swap_duration: float = 7.0
 
@@ -274,7 +242,6 @@ class BalanceSheet:
 
 
 def base_balance_sheet(d: ExcelData) -> BalanceSheet:
-    """`amount` is data; `type`, `D` and `spread` are assumptions about rate behaviour."""
     v = d.v
     r0 = RateParams().r0
     int_income_0 = v["int_income_q4"] * 4
@@ -294,8 +261,6 @@ def base_balance_sheet(d: ExcelData) -> BalanceSheet:
         dict(name="Other assets (net)",      amount=v["other_assets"] + v["allowance"] + v["life_insurance"]
              + v["tax_credit"] + v["premises"] + v["goodwill"], type="nr", D=0.0),
     ]
-    # deposit beta: pass-through of a 1pp Fed hike into the deposit rate. c0 is
-    # calibrated so the total deposit cost matches Q4 2021.
     c0 = int_exp_dep_0 / (v["dep_ib_checking"] + v["dep_money_market"] + v["dep_mm_savings"] + v["dep_cd"])
     cost_borr = int_exp_borr_0 / (v["fhlb"] + v["senior"] + v["subordinated"])
     liabilities = [
@@ -309,7 +274,6 @@ def base_balance_sheet(d: ExcelData) -> BalanceSheet:
         dict(name="Subordinated notes",             amount=v["subordinated"],  type="fix", D=5.0, cost=cost_borr),
         dict(name="Other liabilities",             amount=v["other_liabilities"], type="nr", D=0.0),
     ]
-    # fixed-rate yield: whatever makes total interest income match Q4 2021
     var_income = sum(x["amount"] * (r0 + x.get("spread", 0.0)) for x in assets if x["type"] == "var")
     fixed = sum(x["amount"] for x in assets if x["type"] == "fix")
     y_fix = (int_income_0 - var_income) / fixed
@@ -317,9 +281,9 @@ def base_balance_sheet(d: ExcelData) -> BalanceSheet:
                         cet1=v["cet1"], tier1=v["tier1"], rwa=v["rwa"], y_fix=y_fix)
 
 
-# --- 4. metrics: NII, EVE, CET1, LCR on a batch of rate paths ---
+# Section 4
+
 def _lagged_rate(r: np.ndarray, k: float) -> np.ndarray:
-    """Exponential lag: deposit rates catch up to r at speed k per month."""
     rs = np.empty_like(r)
     rs[:, 0] = r[:, 0]
     for t in range(1, r.shape[1]):
@@ -328,8 +292,6 @@ def _lagged_rate(r: np.ndarray, k: float) -> np.ndarray:
 
 
 def nii(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> np.ndarray:
-    """Annualised net interest income ($M). Floating assets reprice with r;
-    fixed assets keep their old yield; deposits reprice slowly via beta + lag."""
     r0 = r[:, [0]]
     rs = _lagged_rate(r, par.k_deposits)
     income = 0.0
@@ -346,22 +308,17 @@ def nii(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> np.ndarray:
                 nib += y["amount"]
         elif y["type"] == "fix":
             expense = expense + y["amount"] * y["cost"]
-    # non-interest-bearing balances migrate into paying accounts as hikes continue
     share = np.clip(par.migration * (rs - r0) * 100, 0.0, 0.5)
     expense = expense + nib * share * np.maximum(0.0009 + 0.5 * (rs - r0), 0.0)
-    swap = bs.swap_notional * (r - bs.swap_rate)        # pay-fixed swap: receive floating, pay fixed
+    swap = bs.swap_notional * (r - bs.swap_rate)
     return income - expense + swap
 
 
 def long_rate_shock(r: np.ndarray, par: ModelParams) -> np.ndarray:
-    """Long yields move rho times the short-rate move (parallel shift)."""
     return par.rho * (r - r[:, [0]])
 
 
 def eve(dy: np.ndarray, bs: BalanceSheet) -> np.ndarray:
-    """Economic value of equity: PV(assets) - PV(liabilities), duration-based
-    revaluation (amount * exp(-D*dy), the standard Basel IRRBB approximation).
-    At dy=0, EVE equals book equity."""
     A = sum(x["amount"] * np.exp(-x["D"] * dy) for x in bs.assets)
     L = sum(x["amount"] * np.exp(-x["D"] * dy) for x in bs.liabilities)
     S = bs.swap_notional * (1 - np.exp(-bs.swap_duration * dy))
@@ -369,15 +326,11 @@ def eve(dy: np.ndarray, bs: BalanceSheet) -> np.ndarray:
 
 
 def dv01(bs: BalanceSheet) -> float:
-    """Change in EVE for a 1bp rate move: central-difference bump."""
     h = 0.0001
     return float((eve(np.array(h), bs) - eve(np.array(-h), bs)) / 2)
 
 
 def cet1_ratio(nii_ann: np.ndarray, bs: BalanceSheet, par: ModelParams) -> np.ndarray:
-    """CET1 / RWA. Capital grows with retained earnings; unrealised losses on
-    loans and HTM securities are not deducted (US accounting rules at the time),
-    so this ratio can stay healthy while EVE is falling."""
     ni_path = par.ni0 + (nii_ann - nii_ann[:, [0]]) * (1 - par.tax)
     retained = np.maximum(ni_path - par.pref_div, 0.0) * (1 - par.payout) / 12
     cumulative = np.cumsum(retained[:, 1:], axis=1)
@@ -386,8 +339,6 @@ def cet1_ratio(nii_ann: np.ndarray, bs: BalanceSheet, par: ModelParams) -> np.nd
 
 
 def lcr(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> np.ndarray:
-    """HQLA / 30-day net outflows. Securities marked at market value;
-    uninsured deposits run off faster as rates rise."""
     dy = long_rate_shock(r, par)
     hqla = 0.0
     for x in bs.assets:
@@ -409,7 +360,8 @@ def compute_metrics(r: np.ndarray, bs: BalanceSheet, par: ModelParams) -> dict:
                 cet1=cet1_ratio(n, bs, par), lcr=lcr(r, bs, par))
 
 
-# --- 5. strategies: five balance-sheet actions, tested on the same rate paths ---
+# Section 5
+
 LEVERS = {
     1: "Mortgage securitisation ($30bn)",
     2: "Pay-fixed interest rate swap ($70bn)",
@@ -426,14 +378,11 @@ def _find(items, name_prefix):
 def apply_strategy(bs: BalanceSheet, levers=(1, 2, 3, 4, 5)) -> BalanceSheet:
     b = copy.deepcopy(bs)
     if 1 in levers:
-        # sell $30bn of mortgages for cash [ASSUMPTION: at par - a real 2022 sale would be below par]
         _find(b.assets, "Single-family")["amount"] -= 30000
         _find(b.assets, "Cash")["amount"] += 30000
     if 2 in levers:
-        # $70bn notional pay-fixed swap, 2% fixed, 7y [ASSUMPTION: terms]
         b.swap_notional = 70000
     if 3 in levers:
-        # move $30bn from uninsured money-market into insured term deposits [ASSUMPTION: 1% cost, locked]
         uninsured = b.uninsured_share * b.deposits
         b.uninsured_share = (uninsured - 30000) / b.deposits
         mm = [_find(b.liabilities, "Money market checking"), _find(b.liabilities, "Money market savings")]
@@ -443,17 +392,16 @@ def apply_strategy(bs: BalanceSheet, levers=(1, 2, 3, 4, 5)) -> BalanceSheet:
         b.liabilities.append(dict(name="Term deposits (lever 3)", amount=30000, type="dep",
                                   D=1.5, beta=0.0, c0=0.01))
     if 4 in levers:
-        # +$15bn new FHLB advances, held as cash [ASSUMPTION: 2% cost]
         b.liabilities.append(dict(name="New FHLB advances (lever 4)", amount=15000, type="fix", D=1.0, cost=0.02))
         _find(b.assets, "Cash")["amount"] += 15000
     if 5 in levers:
-        # +$2.1bn new common equity
         _find(b.assets, "Cash")["amount"] += 2100
         b.cet1 += 2100
     return b
 
 
-# --- 6. run: write the tables in results/ and the charts in figures/ ---
+# Section 6
+
 if __name__ == "__main__":
     print("=== 1. Loading and reconciling data ===")
     data = load_data()
@@ -494,7 +442,7 @@ if __name__ == "__main__":
 
     print("\n=== 4-5. NII, EVE, CET1, LCR across 100,000 scenarios ===")
     M = compute_metrics(r, bs, par)
-    basel_limit = M["eve"][0, 0] - 0.15 * bs.tier1       # Basel IRRBB outlier threshold
+    basel_limit = M["eve"][0, 0] - 0.15 * bs.tier1
     rows = []
     for m in HORIZONS:
         n_, e_, c_, l_ = M["nii"][:, m], M["eve"][:, m], M["cet1"][:, m], M["lcr"][:, m]
